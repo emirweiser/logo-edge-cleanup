@@ -48,8 +48,8 @@ APP_NAME = os.environ["APP_NAME"]
 
 # Email (Emergent managed)
 EMAIL_BASE_URL = "https://integrations.emergentagent.com"
-EMAIL_KEY = os.environ["EMERGENT_EMAIL_KEY"]
-EMAIL_FROM_NAME = os.environ["EMAIL_FROM_NAME"]
+EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY", "")
+EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", APP_NAME)
 
 # Push (Emergent managed)
 PUSH_BASE_URL = "https://integrations.emergentagent.com"
