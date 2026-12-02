@@ -1451,16 +1451,56 @@ async def public_order_status(oid: str):
     return o
 
 
+PENDING_STATUSES = ["new", "preparing", "on_the_way"]
+
+
+def _ist_day_bounds(d1, d2) -> tuple[str, str]:
+    """UTC ISO bounds for Istanbul calendar days d1..d2 (inclusive)."""
+    start = datetime(d1.year, d1.month, d1.day, tzinfo=IST).astimezone(timezone.utc).isoformat()
+    end = (datetime(d2.year, d2.month, d2.day, tzinfo=IST) + timedelta(days=1)).astimezone(timezone.utc).isoformat()
+    return start, end
+
+
 @api.get("/admin/orders")
-async def admin_orders(status: Optional[str] = None, limit: int = Query(100, ge=1, le=500), admin=Depends(current_admin)):
-    q = {"status": status} if status in ORDER_STATUSES else {}
-    return await db.orders.find(q, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
+async def admin_orders(
+    status: Optional[str] = None,
+    group: Optional[Literal["pending", "delivered", "cancelled", "all"]] = None,
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    limit: int = Query(500, ge=1, le=2000),
+    admin=Depends(current_admin),
+):
+    """Orders screen: pending = all open orders (any day); delivered/cancelled/all = only today's
+    (Istanbul) unless a start/end date range is given (reports). Nothing is deleted - past days stay in reports."""
+    if group is None:  # legacy behaviour (status filter, newest first)
+        q = {"status": status} if status in ORDER_STATUSES else {}
+        return await db.orders.find(q, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
+    q: dict = {}
+    if group == "pending":
+        q["status"] = {"$in": PENDING_STATUSES}
+    elif group in ("delivered", "cancelled"):
+        q["status"] = group
+    if group != "pending" or start or end:
+        try:
+            today = datetime.now(IST).date()
+            d1 = datetime.fromisoformat(start).date() if start else today
+            d2 = datetime.fromisoformat(end).date() if end else d1
+        except ValueError:
+            raise HTTPException(400, "Tarih formatı YYYY-AA-GG olmalı")
+        if d2 < d1:
+            d1, d2 = d2, d1
+        s, e = _ist_day_bounds(d1, d2)
+        q["created_at"] = {"$gte": s, "$lt": e}
+    return await db.orders.find(q, {"_id": 0}).sort("order_no", 1).limit(limit).to_list(limit)
 
 
 @api.get("/admin/orders/stats")
 async def order_stats(admin=Depends(current_admin)):
     start = datetime.now(ZoneInfo("Europe/Istanbul")).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
     new_count = await db.orders.count_documents({"status": "new"})
+    pending_count = await db.orders.count_documents({"status": {"$in": PENDING_STATUSES}})
+    delivered_today = await db.orders.count_documents({"created_at": {"$gte": start}, "status": "delivered"})
+    cancelled_today = await db.orders.count_documents({"created_at": {"$gte": start}, "status": "cancelled"})
     today = await db.orders.find({"created_at": {"$gte": start}, "status": {"$ne": "cancelled"}}, {"_id": 0, "total": 1, "items": 1}).to_list(2000)
     revenue = cost = 0.0
     for o in today:
@@ -1471,6 +1511,7 @@ async def order_stats(admin=Depends(current_admin)):
     profit = round(revenue - cost, 2)
     return {
         "new": new_count, "today_count": len(today), "today_total": round(sum(o["total"] for o in today), 2),
+        "pending": pending_count, "delivered_today": delivered_today, "cancelled_today": cancelled_today,
         "today_profit": profit, "today_margin": round(profit / revenue * 100, 1) if revenue else None,
     }
 

@@ -6,45 +6,40 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } fr
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api, Order, OrderStatus, PAYMENT_LABELS, tl } from "@/src/api";
-import { Button, Chips, EmptyState, StatusBadge } from "@/src/components/ui";
+import { api, Order, tl } from "@/src/api";
+import { OrderCard, OrderGroup } from "@/src/components/order-card";
+import { Button, Chips, EmptyState } from "@/src/components/ui";
 import { usesNativeTabs } from "@/src/navigation";
 import { makeStyles, useTheme } from "@/src/theme";
 
-type Filter = "all" | OrderStatus;
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: "all", label: "Tümü" },
-  { id: "new", label: "Yeni" },
-  { id: "preparing", label: "Hazırlanıyor" },
-  { id: "on_the_way", label: "Yolda" },
+const GROUPS: { id: OrderGroup; label: string }[] = [
+  { id: "pending", label: "Bekleyen" },
   { id: "delivered", label: "Teslim Edildi" },
   { id: "cancelled", label: "İptal" },
 ];
 
-function timeAgo(iso: string) {
-  const d = new Date(iso);
-  const mins = Math.floor((Date.now() - d.getTime()) / 60000);
-  if (mins < 1) return "Az önce";
-  if (mins < 60) return `${mins} dk önce`;
-  return d.toLocaleString("tr-TR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-}
+const EMPTY: Record<OrderGroup, { title: string; subtitle: string }> = {
+  pending: { title: "Bekleyen sipariş yok.", subtitle: "Yeni, hazırlanan ve yoldaki siparişler burada sırayla görünür." },
+  delivered: { title: "Bugün teslim edilen sipariş yok.", subtitle: "Önceki günler Raporlar ekranında görünür." },
+  cancelled: { title: "Bugün iptal edilen sipariş yok.", subtitle: "Önceki günler Raporlar ekranında görünür." },
+};
 
 export default function Orders() {
   const insets = useSafeAreaInsets();
   const styles = useStyles();
   const { colors } = useTheme();
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>("all");
+  const [group, setGroup] = useState<OrderGroup>("pending");
   const bottomChrome = usesNativeTabs ? insets.bottom : 0;
 
   const orders = useQuery({
-    queryKey: ["orders", filter],
-    queryFn: () => api<Order[]>(`/admin/orders${filter === "all" ? "" : `?status=${filter}`}`),
+    queryKey: ["orders", group],
+    queryFn: () => api<Order[]>(`/admin/orders?group=${group}`),
     refetchInterval: 15000,
   });
   const stats = useQuery({
     queryKey: ["stats"],
-    queryFn: () => api<{ new: number; today_count: number; today_total: number; today_profit: number; today_margin: number | null }>("/admin/orders/stats"),
+    queryFn: () => api<{ new: number; pending?: number; delivered_today?: number; cancelled_today?: number; today_count: number; today_total: number; today_profit: number; today_margin: number | null }>("/admin/orders/stats"),
     refetchInterval: 15000,
   });
 
@@ -77,7 +72,15 @@ export default function Orders() {
           <Text style={styles.profitVal}>{stats.data ? tl(stats.data.today_profit) : "–"}{stats.data?.today_margin != null ? `  (%${stats.data.today_margin} marj)` : ""}</Text>
         </View>
       </View>
-      <Chips items={FILTERS} value={filter} onChange={setFilter} testIDPrefix="order-filter" />
+      <Chips
+        items={GROUPS.map((g) => {
+          const n = g.id === "pending" ? stats.data?.pending : g.id === "delivered" ? stats.data?.delivered_today : stats.data?.cancelled_today;
+          return { id: g.id, label: n != null ? `${g.label} (${n})` : g.label };
+        })}
+        value={group}
+        onChange={setGroup}
+        testIDPrefix="order-filter"
+      />
       {orders.isLoading ? (
         <ActivityIndicator style={{ marginTop: 48 }} color={colors.brandPrimary} />
       ) : orders.isError ? (
@@ -88,31 +91,10 @@ export default function Orders() {
           keyExtractor={(o) => o.id}
           contentContainerStyle={{ padding: 16, paddingBottom: bottomChrome + 24, gap: 12 }}
           refreshControl={<RefreshControl refreshing={orders.isRefetching} onRefresh={() => { orders.refetch(); stats.refetch(); }} tintColor={colors.brandPrimary} />}
-          ListEmptyComponent={<EmptyState icon="file-tray-outline" title="Henüz sipariş yok." subtitle="QR menünüzden gelen siparişler burada görünecek." />}
+          ListEmptyComponent={<EmptyState icon="file-tray-outline" title={EMPTY[group].title} subtitle={EMPTY[group].subtitle} />}
           renderItem={({ item, index }) => (
             <Animated.View entering={FadeInDown.delay(Math.min(index, 8) * 40)}>
-              <Pressable
-                testID={`order-card-${item.order_no}`}
-                onPress={() => router.push(`/order/${item.id}`)}
-                style={({ pressed }) => [styles.card, item.status === "new" && styles.cardNew, pressed && { opacity: 0.85 }]}
-              >
-                <View style={styles.cardTop}>
-                  <Text style={styles.orderNo}>#{item.order_no}</Text>
-                  {!item.seen && <View style={styles.dot} />}
-                  <View style={{ flex: 1 }} />
-                  <StatusBadge status={item.status} />
-                </View>
-                <Text style={styles.name} numberOfLines={1}>{item.customer_name}</Text>
-                <Text style={styles.addr} numberOfLines={1}>{item.address}</Text>
-                <View style={styles.cardBottom}>
-                  <Ionicons name="time-outline" size={14} color={colors.muted} />
-                  <Text style={styles.meta}>{timeAgo(item.created_at)}</Text>
-                  <Ionicons name={item.payment_method === "cash" ? "cash-outline" : "card-outline"} size={14} color={colors.muted} style={{ marginLeft: 8 }} />
-                  <Text style={styles.meta}>{PAYMENT_LABELS[item.payment_method]}</Text>
-                  <View style={{ flex: 1 }} />
-                  <Text style={styles.total}>{tl(item.total)}</Text>
-                </View>
-              </Pressable>
+              <OrderCard item={item} withDate={group === "pending"} />
             </Animated.View>
           )}
         />

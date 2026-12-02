@@ -113,6 +113,17 @@ backend:
         -working: true
         -agent: "testing"
         -comment: "backend_test.py: login by email and username 200 + token; wrong pw 401; /auth/me 200 (401 without token); categories, admin/products, admin/settings, settings, products, admin/orders(+stats) 200; /api/shop 200 text/html. git check-ignore shows frontend/.env & backend/.env NOT ignored (untracked in git status). frontend/yarn.lock exists, no package-lock.json, yarn install --frozen-lockfile succeeds."
+  - task: "Order groups (Bekleyen/Teslim Edildi/İptal), daily reset, past orders in reports"
+    implemented: true
+    working: "NA"
+    file: "backend/server.py, frontend/app/(tabs)/orders.tsx, frontend/app/reports.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "GET /api/admin/orders?group=pending|delivered|cancelled|all[&start&end]: pending = new/preparing/on_the_way any day; others = today Istanbul unless range; sorted order_no asc. Legacy ?status still works. Stats add pending, delivered_today, cancelled_today. Reports screen lists orders for selected range. No deletion."
   - task: "Web Push (PWA, browser closed) + full-width desktop + session persists on refresh + Android defaultChannel"
     implemented: true
     working: "NA"
@@ -224,3 +235,16 @@ agent_communication:
 - Settings -> test-notification-button: POST /api/admin/webpush/test 200 {"sent":1}; toast 'Test gönderildi. Kapalıyken bildirim de açık ✔'. PASS
 - Regression: reload on /api/panel/settings keeps session; goto /api/panel/products stays logged in; Ionicons font loaded; 0 HTTP>=400 responses, 0 page errors. PASS
 - Cleanup: test-created webpush_subs docs deleted by endpoint (0 remaining; 0 pre-existing). No code modified.
+
+## Testing agent (backend + browser) - order grouping (pending/delivered/cancelled) + day reset
+- Scripts: /app/group_test.py (backend 29/29 PASS), /app/group_ui_test.py (browser PASS).
+- Backend: group=pending (new test order incl., only new/preparing/on_the_way, order_no asc, includes yesterday's 99002 'new'); group=delivered/cancelled = only today's Istanbul, include test orders, exclude yesterday's 99001; group=all&start=end=yesterday includes 99001+99002; delivered week range includes 99001 (not 99002); /admin/orders/stats pending/delivered_today/cancelled_today match list counts; legacy ?status=new OK; invalid start/end -> 400; bogus group -> 422; no auth -> 401.
+- Browser (/api/panel/): chips 'Bekleyen (3)', 'Teslim Edildi (1)', 'İptal (n)' present with testIDs; switching filters lists correctly (pending shows 99002 + open orders, delivered only today's, cancelled only today's). Reports 'Dün' preset -> report-orders lists #99001 and #99002. 0 page errors/HTTP>=400.
+- Minor: reports.tsx computes 'Dün'/'Bugün' ranges from the BROWSER/device local date, not Istanbul. With a UTC browser at 21:00-24:00 UTC (Istanbul already next day) 'Dün' queried Istanbul's 'today'-1 mismatch (first run showed 0 orders); with timezone Europe/Istanbul it works. Not an issue for devices in Istanbul.
+- Cleanup: 99001/99002 injected docs deleted by id; test orders 1007 (delivered, TEST_), 1008-1012 cancelled remain (no delete endpoint; stock for delivered 1007 consumed 1 CHIVAS REGAL 18). auto_hours untouched (was false, is_open true). Real pending order #1003 untouched.
+
+## Testing agent (browser) - reports Istanbul-time presets re-test (preview)
+- Script: /app/tz_reports_test.py. ALL PASS. Browser tz 'UTC' and 'America/New_York', real time (UTC 21:43 = Istanbul already next day 00:43, so the old bug window) plus fixed clocks (UTC 22:30; NY 21:00 prev day / IST 05:00).
+- Dün/Bugün/Bu Hafta: /admin/reports/sales?start=..&end=.. and /admin/orders?group=all&start=..&end=..&limit=2000 dates exactly equal Istanbul yesterday/today/Mon..today (zoneinfo) in all 4 runs; report-range label matches. 0 page errors / HTTP>=400.
+- Orders tab chips: Bekleyen (default, cached), Teslim Edildi -> group=delivered, İptal -> group=cancelled requests fire OK.
+- No orders created, no code modified. Previous Minor (device-timezone ranges) is FIXED.

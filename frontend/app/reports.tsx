@@ -6,7 +6,8 @@ import { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api, tl } from "@/src/api";
+import { api, Order, tl } from "@/src/api";
+import { OrderCard } from "@/src/components/order-card";
 import { useToast } from "@/src/components/toast";
 import { Button, Chips, EmptyState } from "@/src/components/ui";
 import { makeStyles, useTheme } from "@/src/theme";
@@ -23,7 +24,8 @@ const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 const trDate = (s: string) => new Date(`${s}T12:00:00`).toLocaleDateString("tr-TR", { day: "2-digit", month: "short", year: "numeric" });
 
 function range(p: Preset): [Date, Date] {
-  const t = new Date();
+  // Istanbul calendar day (UTC+3, no DST) regardless of the device's timezone
+  const t = new Date(Date.now() + (180 + new Date().getTimezoneOffset()) * 60000);
   const day = (offset: number) => new Date(t.getFullYear(), t.getMonth(), t.getDate() + offset);
   const dow = (t.getDay() + 6) % 7; // Monday = 0
   switch (p) {
@@ -54,6 +56,11 @@ export default function Reports() {
   const [d1, d2] = preset === "custom" ? custom : range(preset);
   const q = useQuery({ queryKey: ["report", iso(d1), iso(d2)], queryFn: () => api<Report>(`/admin/reports/sales?start=${iso(d1)}&end=${iso(d2)}`) });
   const r = q.data;
+  const [og, setOg] = useState<"all" | "pending" | "delivered" | "cancelled">("all");
+  const ordersQ = useQuery({
+    queryKey: ["report-orders", iso(d1), iso(d2), og],
+    queryFn: () => api<Order[]>(`/admin/orders?group=${og}&start=${iso(d1)}&end=${iso(d2)}&limit=2000`),
+  });
   const maxRev = Math.max(1, ...(r?.days.map((d) => d.revenue) ?? [1]));
 
   const setCustomDate = (idx: 0 | 1, d?: Date) => {
@@ -152,6 +159,29 @@ export default function Reports() {
                 <Text style={[styles.val, { color: colors.success }]}>{tl(c.profit)}</Text>
               </View>
             ))}
+          </View>
+          <View style={styles.card} testID="report-orders">
+            <Text style={styles.section}>Siparişler {ordersQ.data ? `(${ordersQ.data.length})` : ""}</Text>
+            <Chips
+              items={[
+                { id: "all", label: "Tümü" },
+                { id: "delivered", label: "Teslim Edildi" },
+                { id: "cancelled", label: "İptal" },
+                { id: "pending", label: "Bekleyen" },
+              ]}
+              value={og}
+              onChange={setOg}
+              testIDPrefix="report-orders-filter"
+            />
+            {ordersQ.isLoading ? (
+              <ActivityIndicator color={colors.brandPrimary} style={{ marginVertical: 16 }} />
+            ) : ordersQ.data?.length ? (
+              <View style={{ gap: 10, marginTop: 4 }}>
+                {ordersQ.data.map((o) => <OrderCard key={o.id} item={o} withDate />)}
+              </View>
+            ) : (
+              <Text style={styles.meta}>Bu tarihlerde sipariş yok.</Text>
+            )}
           </View>
           <Text style={styles.meta}>Kâr, alış fiyatı girilmiş ürünler için KDV dahil satış fiyatı üzerinden hesaplanır. Aylık kâr raporu her ayın son günü 23:50&apos;de mailinize gelir.</Text>
           <Button title="Bu Ayın Kâr Raporunu Mail Gönder" icon="mail-outline" variant="secondary" onPress={sendMonthly} loading={sending} testID="send-monthly-report-button" />
