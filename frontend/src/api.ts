@@ -1,7 +1,15 @@
+import { Platform } from "react-native";
+
 import { storage } from "@/src/utils/storage";
 import { uploadForm } from "@/src/utils/upload";
 
-export const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL as string;
+// Web panel is served by the backend itself (same origin), so on web the current origin IS the
+// backend URL. This keeps the QR/shop link identical to the mobile app's production URL.
+const WEB_ORIGIN =
+  Platform.OS === "web" && typeof window !== "undefined" && window.location.pathname.startsWith("/api/panel")
+    ? window.location.origin
+    : "";
+export const BACKEND_URL = (WEB_ORIGIN || process.env.EXPO_PUBLIC_BACKEND_URL) as string;
 export const API = `${BACKEND_URL}/api`;
 export const SHOP_URL = `${API}/shop`;
 export const TOKEN_KEY = "auth_token";

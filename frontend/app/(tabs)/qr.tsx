@@ -1,7 +1,7 @@
 import Ionicons from "@react-native-vector-icons/ionicons";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
-import { Linking, Pressable, ScrollView, Share, Text, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, Share, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { API, SHOP_URL } from "@/src/api";
@@ -32,8 +32,24 @@ export default function QR() {
         </Pressable>
       </View>
       <View style={{ gap: 8, marginTop: 16 }}>
-        <Button title="QR Görselini Paylaş / Kaydet" icon="share-outline" onPress={() => Share.share({ message: qrUrl, url: qrUrl })} testID="share-qr-button" />
-        <Button title="Menü Linkini Paylaş" icon="link-outline" variant="secondary" onPress={() => Share.share({ message: `Sipariş için menümüz: ${SHOP_URL}` })} testID="share-link-button" />
+        <Button
+          title={Platform.OS === "web" ? "QR Görselini Aç / İndir" : "QR Görselini Paylaş / Kaydet"}
+          icon="share-outline"
+          onPress={() => (Platform.OS === "web" ? Linking.openURL(qrUrl) : Share.share({ message: qrUrl, url: qrUrl }))}
+          testID="share-qr-button"
+        />
+        <Button
+          title={Platform.OS === "web" ? "Menü Linkini Kopyala" : "Menü Linkini Paylaş"}
+          icon="link-outline"
+          variant="secondary"
+          onPress={async () => {
+            if (Platform.OS === "web") {
+              await Clipboard.setStringAsync(SHOP_URL);
+              toast("Link kopyalandı");
+            } else Share.share({ message: `Sipariş için menümüz: ${SHOP_URL}` });
+          }}
+          testID="share-link-button"
+        />
         <Button title="Müşteri Sayfasını Aç" icon="open-outline" variant="ghost" onPress={() => Linking.openURL(SHOP_URL)} testID="open-shop-button" />
       </View>
     </ScrollView>

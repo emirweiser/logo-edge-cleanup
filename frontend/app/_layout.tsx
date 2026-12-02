@@ -81,6 +81,7 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={styles.root}>
+      <View style={styles.frame}>
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
           <KeyboardProvider>
@@ -102,12 +103,15 @@ export default function RootLayout() {
           </KeyboardProvider>
         </QueryClientProvider>
       </ErrorBoundary>
+      </View>
     </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  root: { flex: 1, ...(Platform.OS === "web" ? { backgroundColor: "#08142A" } : {}) },
+  // Web panel on wide screens: keep the phone-style layout readable, centered.
+  frame: { flex: 1, width: "100%", ...(Platform.OS === "web" ? { maxWidth: 820, alignSelf: "center" as const, backgroundColor: colors.surface } : {}) },
   backdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: "center", padding: 24 },
   card: { backgroundColor: colors.surface, borderRadius: 20, padding: 24, gap: 8 },
   title: { fontSize: 20, fontWeight: "800", color: colors.onSurface },

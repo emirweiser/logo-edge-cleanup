@@ -88,3 +88,8 @@ android-sdk/
 credentials.json
 *.key
 .credentials
+
+# Web admin panel build (served by backend at /api/panel)
+!backend/admin_web/
+!backend/admin_web/**
+!backend/admin_web/assets/node_modules/

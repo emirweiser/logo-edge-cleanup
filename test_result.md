@@ -113,7 +113,23 @@ backend:
         -working: true
         -agent: "testing"
         -comment: "backend_test.py: login by email and username 200 + token; wrong pw 401; /auth/me 200 (401 without token); categories, admin/products, admin/settings, settings, products, admin/orders(+stats) 200; /api/shop 200 text/html. git check-ignore shows frontend/.env & backend/.env NOT ignored (untracked in git status). frontend/yarn.lock exists, no package-lock.json, yarn install --frozen-lockfile succeeds."
+  - task: "Web admin panel served at /api/panel (static Expo web export in backend/admin_web)"
+    implemented: true
+    working: "NA"
+    file: "backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "GET /api/panel and /api/panel/{path} serve files from backend/admin_web; unknown paths fall back to index.html (SPA); path traversal blocked; index no-cache, _expo assets immutable. Web bundle uses window.location.origin as backend URL when path starts with /api/panel, so QR (/api/qr.png?data=<origin>/api/shop) matches the app. Web plays siparis_alarm.wav on new orders."
+
 
 agent_communication:
     -agent: "testing"
     -message: "All 14 checks passed; backend is recovered and deploy-ready. No data modified; .env files and ADMIN_PASSWORD untouched."
+
+# --- Testing agent: web admin panel (/api/panel) ---
+# Result: ALL PASS. /api/panel 200 html with 3 script tags under /api/panel/_expo/static/js/web/, all JS/CSS/favicon 200; SPA routes /login,/orders -> 200 index.html (differs only by Cloudflare-injected script); siparis_alarm.a559...wav 200 (audio/x-wav, 95KB); traversal (%2F, ../, %2e%2e variants) returns index.html, no file leak; regression login/shop/qr.png OK. Playwright: login page has "Beni hatırla"; admin login -> /api/panel/orders loads; QR tab shows link == <base>/api/shop, QR img src /api/qr.png?data=<base>/api/shop; no console/page errors or HTTP>=400. No code/data modified. Test scripts: /app/panel_test.py, /app/panel_ui.py
+# agent_communication (testing): Web admin panel verified working (API + browser). Minor: traversal guard uses str.startswith on PANEL_DIR (would allow sibling dir 'admin_web_x'); not exploitable now.

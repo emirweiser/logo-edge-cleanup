@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 from emergentintegrations.llm.chat import ImageContent, LlmChat, UserMessage
 from PIL import Image, ImageOps
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
@@ -1658,6 +1658,24 @@ async def storefront():
     if m != _storefront_html["mtime"]:
         _storefront_html.update(mtime=m, html=STOREFRONT_FILE.read_text(encoding="utf-8"))
     return HTMLResponse(_storefront_html["html"], headers={"Cache-Control": "no-cache"})
+
+
+# ---------------- Web Admin Panel (static Expo web export) ----------------
+PANEL_DIR = (ROOT_DIR / "admin_web").resolve()
+
+
+@api.get("/panel")
+@api.get("/panel/{path:path}")
+async def admin_panel(path: str = ""):
+    index = PANEL_DIR / "index.html"
+    if not index.exists():
+        raise HTTPException(404, "Web panel henüz oluşturulmadı")
+    if path:
+        target = (PANEL_DIR / path).resolve()
+        if str(target).startswith(str(PANEL_DIR)) and target.is_file():
+            cache = "public, max-age=31536000, immutable" if "/_expo/" in f"/{path}" else "public, max-age=3600"
+            return FileResponse(target, headers={"Cache-Control": cache})
+    return FileResponse(index, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
 

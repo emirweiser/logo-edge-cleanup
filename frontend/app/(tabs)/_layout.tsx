@@ -1,5 +1,6 @@
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { useQuery } from "@tanstack/react-query";
+import { Asset } from "expo-asset";
 import * as Notifications from "expo-notifications";
 import { Redirect, Tabs } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
@@ -10,6 +11,19 @@ import { api, Order, PAYMENT_LABELS, tl } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { usesNativeTabs } from "@/src/navigation";
 import { useTheme } from "@/src/theme";
+
+// Web panel: plays the same order alarm in the open browser tab.
+function playWebAlarm() {
+  try {
+    const uri = Asset.fromModule(require("@/assets/siparis_alarm.wav")).uri;
+    const AudioCtor = (globalThis as any).Audio;
+    if (!AudioCtor || !uri) return;
+    const a = new AudioCtor(uri);
+    a.play().catch(() => {});
+  } catch {
+    // sound is optional
+  }
+}
 
 export default function TabsLayout() {
   const { admin, loading } = useAuth();
@@ -39,7 +53,11 @@ export default function TabsLayout() {
     }
     const fresh = newOrders.filter((o) => !seen.current!.has(o.id));
     fresh.forEach((o) => seen.current!.add(o.id));
-    if (!fresh.length || Platform.OS === "web") return;
+    if (!fresh.length) return;
+    if (Platform.OS === "web") {
+      playWebAlarm();
+      return;
+    }
     fresh.forEach((o) => {
       Notifications.scheduleNotificationAsync({
         content: {
