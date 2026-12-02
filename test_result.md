@@ -192,3 +192,9 @@ agent_communication:
 - Backend: ORDER_CHANNEL == 'siparis-v2' (server.py:57); notify_new_order OK, only logged warning is non-blocking push 401 'EMERGENT_PUSH_KEY missing or invalid'.
 - Minor: checkbox element has no aria-checked attribute exposed in DOM (state still works).
 - Test order #1004 remains in DB as status=cancelled (no delete endpoint).
+
+## Testing agent (browser) - web "Bildirimi Test Et" button
+- Script: /app/test_notif_button.py. ALL PASS in preview (/api/panel).
+- Granted: click [data-testid=test-notification-button] -> Notification ctor called with title '🛎 Test Siparişi #0000' (body 'Bildirimler çalışıyor!...'), Audio.prototype.play called with siparis_alarm.a559...wav, toast 'Test bildirimi gönderildi (sekme açık kalmalı)'; old 'telefonda çalışır' text NOT shown; no page errors.
+- Denied (Notification.permission forced 'denied' via init script): toast 'Tarayıcı bildirimleri engelli: adres çubuğundaki kilit simgesinden Bildirimler → İzin ver'; no Notification call, no crash.
+- Regression: 0 HTTP>=400 responses (icons OK); order #1005 (TEST_ Mehmet Demir) created -> 'Yeni Sipariş #1005' browser Notification fired after ~7s; order cancelled via PATCH (200), stock 4->4. Order #1005 remains as cancelled (no delete endpoint). No code modified.

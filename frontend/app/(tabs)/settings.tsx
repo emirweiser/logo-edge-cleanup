@@ -13,6 +13,7 @@ import { useToast } from "@/src/components/toast";
 import { Button, Field, haptic } from "@/src/components/ui";
 import { usesNativeTabs } from "@/src/navigation";
 import { makeStyles, useTheme } from "@/src/theme";
+import { playWebAlarm, requestWebNotificationPermission, showWebNotification } from "@/src/webNotify";
 
 export default function Settings() {
   const insets = useSafeAreaInsets();
@@ -57,7 +58,19 @@ export default function Settings() {
   };
 
   const testNotification = async () => {
-    if (Platform.OS === "web") return toast("Bildirim testi telefonda çalışır", "error");
+    if (Platform.OS === "web") {
+      const perm = await requestWebNotificationPermission();
+      if (perm === "unsupported") return toast("Bu tarayıcı bildirimleri desteklemiyor", "error");
+      if (perm !== "granted") {
+        toast("Tarayıcı bildirimleri engelli: adres çubuğundaki kilit simgesinden Bildirimler → İzin ver", "error");
+        playWebAlarm();
+        return;
+      }
+      playWebAlarm();
+      showWebNotification("🛎 Test Siparişi #0000", "Bildirimler çalışıyor! Yeni siparişler böyle gelecek.");
+      toast("Test bildirimi gönderildi (sekme açık kalmalı)");
+      return;
+    }
     let perm = await Notifications.getPermissionsAsync();
     if (perm.status !== "granted" && perm.canAskAgain) perm = await Notifications.requestPermissionsAsync();
     if (perm.status !== "granted") {
@@ -67,7 +80,7 @@ export default function Settings() {
     }
     await Notifications.scheduleNotificationAsync({
       content: { title: "🛎 Test Siparişi #0000", body: "Bildirimler çalışıyor! Yeni siparişler böyle gelecek.", sound: "siparis_alarm.wav" },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 3, ...(Platform.OS === "android" ? { channelId: "siparis" } : {}) } as any,
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 3, ...(Platform.OS === "android" ? { channelId: "siparis-v2" } : {}) } as any,
     });
     toast("3 saniye içinde test bildirimi gelecek");
   };

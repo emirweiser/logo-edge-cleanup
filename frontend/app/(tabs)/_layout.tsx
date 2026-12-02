@@ -1,6 +1,5 @@
 import Ionicons from "@react-native-vector-icons/ionicons";
 import { useQuery } from "@tanstack/react-query";
-import { Asset } from "expo-asset";
 import * as Notifications from "expo-notifications";
 import { Redirect, Tabs } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
@@ -11,34 +10,7 @@ import { api, Order, PAYMENT_LABELS, tl } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { usesNativeTabs } from "@/src/navigation";
 import { useTheme } from "@/src/theme";
-
-// Web panel: plays the same order alarm in the open browser tab.
-function playWebAlarm() {
-  try {
-    const uri = Asset.fromModule(require("@/assets/siparis_alarm.wav")).uri;
-    const AudioCtor = (globalThis as any).Audio;
-    if (!AudioCtor || !uri) return;
-    const a = new AudioCtor(uri);
-    a.play().catch(() => {});
-  } catch {
-    // sound is optional
-  }
-}
-
-// Web panel: system notification from the browser (tab may be in background).
-function showWebNotification(title: string, body: string) {
-  try {
-    const N = (globalThis as any).Notification;
-    if (!N || N.permission !== "granted") return;
-    const n = new N(title, { body, icon: Asset.fromModule(require("@/assets/images/logo.png")).uri, tag: title });
-    n.onclick = () => {
-      (globalThis as any).focus?.();
-      n.close();
-    };
-  } catch {
-    // optional
-  }
-}
+import { playWebAlarm, requestWebNotificationPermission, showWebNotification } from "@/src/webNotify";
 
 export default function TabsLayout() {
   const { admin, loading } = useAuth();
@@ -61,8 +33,7 @@ export default function TabsLayout() {
   // Web panel: ask once for browser notification permission (shows alerts even when the tab is in background)
   useEffect(() => {
     if (Platform.OS !== "web" || !admin) return;
-    const N = (globalThis as any).Notification;
-    if (N && N.permission === "default") N.requestPermission().catch(() => {});
+    requestWebNotificationPermission();
   }, [admin]);
 
   // In-app alert: works in Expo Go too (remote push needs a real build). Fires a local
