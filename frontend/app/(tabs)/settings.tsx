@@ -28,6 +28,7 @@ export default function Settings() {
   const [fee, setFee] = useState("");
   const [saving, setSaving] = useState(false);
   const [sending, setSending] = useState(false);
+  const [testingMail, setTestingMail] = useState(false);
   const [bannerBusy, setBannerBusy] = useState(false);
   const [bannerBlocked, setBannerBlocked] = useState(false);
 
@@ -84,6 +85,25 @@ export default function Settings() {
     }
   };
 
+  const sendTestEmail = async () => {
+    setTestingMail(true);
+    try {
+      await save(); // make sure the address on screen is the one saved
+      const r = await api<{ to: string }>("/admin/settings/test-email", { method: "POST" });
+      toast(`Test e-postası gönderildi → ${r.to}`);
+    } catch (e: any) {
+      toast(e.message, "error");
+    } finally {
+      setTestingMail(false);
+    }
+  };
+
+  const validTime = (t?: string) => !!t && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+  const normTime = (t: string) => {
+    const d = t.replace(/\D/g, "").slice(0, 4);
+    return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
+  };
+
   useEffect(() => {
     if (q.data) {
       setF(q.data);
@@ -98,8 +118,12 @@ export default function Settings() {
     try {
       const body = { ...f, ...override, min_order: parseFloat(minOrder.replace(",", ".")) || 0, delivery_fee: parseFloat(fee.replace(",", ".")) || 0 };
       delete (body as any).banner_url;
+      if (body.auto_hours && (!validTime(body.open_time) || !validTime(body.close_time))) {
+        throw new Error("Saatleri SS:DD biçiminde girin (örn. 09:00)");
+      }
       const r = await api<S>("/admin/settings", { method: "PUT", body });
       qc.setQueryData(["settings"], r);
+      setF(r);
       haptic("success");
       toast("Ayarlar kaydedildi");
     } catch (e: any) {
@@ -126,10 +150,37 @@ export default function Settings() {
           <Switch
             testID="shop-open-switch"
             value={f.is_open}
+            disabled={!!f.auto_hours}
             onValueChange={(v) => { setF({ ...f, is_open: v }); save({ is_open: v }); }}
             trackColor={{ true: colors.brandPrimary, false: colors.surfaceTertiary }}
             thumbColor={colors.surface}
           />
+        </View>
+
+        <Text style={styles.section}>ÇALIŞMA SAATLERİ</Text>
+        <View style={styles.card}>
+          <View style={[styles.switchRow, { borderTopWidth: 0, paddingTop: 0 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.switchTitle}>Otomatik Aç / Kapat</Text>
+              <Text style={styles.switchSub}>Menü bu saatlerde kendiliğinden açılır ve kapanır (Türkiye saati)</Text>
+            </View>
+            <Switch
+              testID="auto-hours-switch"
+              value={!!f.auto_hours}
+              onValueChange={(v) => { const n = { ...f, auto_hours: v }; setF(n); save({ auto_hours: v, open_time: n.open_time || "09:00", close_time: n.close_time || "23:00" }); }}
+              trackColor={{ true: colors.brandPrimary, false: colors.surfaceTertiary }}
+              thumbColor={colors.surface}
+            />
+          </View>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <Field label="Açılış Saati" testID="settings-open-time-input" value={f.open_time ?? "09:00"} onChangeText={(t) => setF({ ...f, open_time: normTime(t) })} placeholder="09:00" keyboardType="number-pad" maxLength={5} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Field label="Kapanış Saati" testID="settings-close-time-input" value={f.close_time ?? "23:00"} onChangeText={(t) => setF({ ...f, close_time: normTime(t) })} placeholder="23:00" keyboardType="number-pad" maxLength={5} />
+            </View>
+          </View>
+          <Text style={styles.hint}>Gece yarısını geçebilir (örn. 18:00 – 02:00). Otomatik açıkken yukarıdaki elle aç/kapat devre dışıdır. Saatleri değiştirince Kaydet&apos;e basın.</Text>
         </View>
 
         <Text style={styles.section}>MENÜ BANNER</Text>
@@ -181,7 +232,8 @@ export default function Settings() {
         <Text style={styles.section}>BİLDİRİMLER</Text>
         <View style={styles.card}>
           <Field label="Sipariş Bildirim E-postası" testID="settings-email-input" value={f.notification_email} onChangeText={(t) => setF({ ...f, notification_email: t })} autoCapitalize="none" keyboardType="email-address" />
-          <Text style={styles.hint}>Her yeni siparişte bu adrese e-posta, telefonunuza özel sesli bildirim gelir.</Text>
+          <Text style={styles.hint} testID="settings-email-current">Şu an kayıtlı adres: {q.data?.notification_email ?? "-"}. Değiştirince Kaydet&apos;e basın; her yeni siparişte bu adrese e-posta gelir.</Text>
+          <Button title="Test E-postası Gönder" icon="mail-unread-outline" variant="secondary" onPress={sendTestEmail} loading={testingMail} testID="send-test-email-button" style={{ marginBottom: 12 }} />
           <View style={styles.switchRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.switchTitle}>Günlük Rapor Maili</Text>

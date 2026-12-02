@@ -97,6 +97,10 @@ export type Order = {
 };
 export type Settings = {
   shop_name: string;
+  auto_hours?: boolean;
+  open_time?: string;
+  close_time?: string;
+  manual_open?: boolean;
   notification_email: string;
   min_order: number;
   delivery_fee: number;

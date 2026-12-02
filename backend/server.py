@@ -261,7 +261,23 @@ DEFAULT_SETTINGS = {
     "daily_report": True,
     "hero_title": "Marina'ya özel servis",
     "banner_path": None,
+    "auto_hours": False,
+    "open_time": "09:00",
+    "close_time": "23:00",
 }
+
+_HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+def _within_hours(open_t: str, close_t: str, now: Optional[datetime] = None) -> bool:
+    """Istanbul local time; supports overnight ranges like 18:00-02:00."""
+    now = now or datetime.now(ZoneInfo("Europe/Istanbul"))
+    cur = now.hour * 60 + now.minute
+    o = int(open_t[:2]) * 60 + int(open_t[3:])
+    c = int(close_t[:2]) * 60 + int(close_t[3:])
+    if o == c:
+        return True
+    return o <= cur < c if o < c else (cur >= o or cur < c)
 
 
 class SettingsBody(BaseModel):
@@ -275,11 +291,18 @@ class SettingsBody(BaseModel):
     daily_report: bool = True
     hero_title: str = Field(default="", max_length=60)
     banner_path: Optional[str] = None
+    auto_hours: bool = False
+    open_time: str = Field(default="09:00", pattern=_HHMM)
+    close_time: str = Field(default="23:00", pattern=_HHMM)
 
 
 async def get_settings() -> dict:
     s = await db.settings.find_one({"key": "main"}, {"_id": 0, "key": 0})
     out = {**DEFAULT_SETTINGS, **(s or {})}
+    out["manual_open"] = bool(out.get("is_open"))
+    if out.get("auto_hours"):
+        # automatic opening/closing by schedule overrides the manual switch
+        out["is_open"] = _within_hours(out.get("open_time") or "09:00", out.get("close_time") or "23:00")
     out["banner_url"] = f"/api/files/{out['banner_path']}" if out.get("banner_path") else None
     wa = re.sub(r"\D", "", out.get("whatsapp") or "")
     if wa.startswith("0"):
@@ -305,12 +328,29 @@ async def admin_settings(admin=Depends(current_admin)):
     return await get_settings()
 
 
+@api.post("/admin/settings/test-email")
+async def test_email(admin=Depends(current_admin)):
+    settings = await get_settings()
+    to = settings["notification_email"]
+    html = (
+        '<table role="presentation" width="100%"><tr><td style="padding:24px;font-family:Arial,sans-serif;color:#1C1917">'
+        f'<h2 style="margin:0 0 12px">Test e-postası</h2><p>Sipariş bildirimleri bu adrese ({escape(to)}) gelecek.</p>'
+        f'<p style="font-size:12px;color:#888">Bu bildirim {escape(EMAIL_FROM_NAME)} sipariş sistemi tarafından gönderildi.</p></td></tr></table>'
+    )
+    email_id = await send_email(to=to, subject=f"{EMAIL_FROM_NAME} - Test e-postası", html=html)
+    if not email_id:
+        raise HTTPException(502, f"E-posta gönderilemedi ({to})")
+    return {"sent": True, "to": to}
+
+
 @api.put("/admin/settings")
 async def update_settings(body: SettingsBody, admin=Depends(current_admin)):
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", body.notification_email.strip()):
         raise HTTPException(400, "Geçerli bir e-posta girin")
     data = body.model_dump()
     data.pop("banner_url", None)
+    if data.get("auto_hours"):
+        data.pop("is_open", None)  # keep the manual value untouched while the schedule is in charge
     data["notification_email"] = data["notification_email"].strip().lower()
     data["whatsapp"] = re.sub(r"\D", "", data["whatsapp"])
     if data["whatsapp"].startswith("0"):

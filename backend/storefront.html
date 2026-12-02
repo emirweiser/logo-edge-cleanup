@@ -242,6 +242,7 @@ function renderHeader() {
   if (settings.min_order > 0) info.push('Min. sipariş: <b>' + tl(settings.min_order) + '</b>');
   info.push('Teslimat: <b>' + (settings.delivery_fee > 0 ? tl(settings.delivery_fee) : 'Ücretsiz') + '</b>');
   info.push('Ödeme: <b>Kapıda nakit / kart</b>');
+  if (settings.auto_hours && settings.open_time && settings.close_time) info.push('Çalışma saatleri: <b>' + settings.open_time + ' – ' + settings.close_time + '</b>');
   $('minInfo').innerHTML = info.join(' • ');
   const wa = $('waBtn');
   if (settings.whatsapp) { wa.href = 'https://wa.me/' + settings.whatsapp + '?text=' + encodeURIComponent('Merhaba, sipariş hakkında bilgi almak istiyorum.'); wa.style.display = 'flex'; }

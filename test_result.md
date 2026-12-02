@@ -113,6 +113,17 @@ backend:
         -working: true
         -agent: "testing"
         -comment: "backend_test.py: login by email and username 200 + token; wrong pw 401; /auth/me 200 (401 without token); categories, admin/products, admin/settings, settings, products, admin/orders(+stats) 200; /api/shop 200 text/html. git check-ignore shows frontend/.env & backend/.env NOT ignored (untracked in git status). frontend/yarn.lock exists, no package-lock.json, yarn install --frozen-lockfile succeeds."
+  - task: "Opening hours auto open/close + notification email change + test email"
+    implemented: true
+    working: "NA"
+    file: "backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "Settings: auto_hours, open_time, close_time (HH:MM, Europe/Istanbul, overnight ranges). get_settings computes is_open from schedule when auto_hours (manual_open = raw). PUT ignores is_open when auto_hours. POST /api/admin/settings/test-email sends to saved notification_email. EMERGENT_EMAIL_KEY added to backend .env. User report: after changing email in panel, emails still go to old address."
   - task: "Excel import limit 300 -> 20000 rows"
     implemented: true
     working: "NA"
@@ -155,3 +166,9 @@ agent_communication:
 - Import /tmp/test_20500.xlsx (gen_images=0): total=20000 (truncated), added=20000, error=0, done in 13s.
 - GET /api/admin/products: 200, 20192 items (20000 Big + 192), 1.03s, ~7.2MB. GET /api/products (after 6s wait): 20192 items, 1.14s cold, 0.78s cached (payload transfer dominated).
 - Cleanup (mongo test_database, hard delete): 20000 'Big %' products, category 'Big', 1 import job. Non-deleted products back to 192, categories 10. Script: /app/big_import_test.py
+
+## Testing agent (backend) - settings: notification_email change + opening hours (auto_hours)
+- Script /app/settings_test.py: 31/31 PASS. A) PUT notification_email=delivered@resend.dev persisted (GET shows it); test-email 200 {sent:true,to:delivered@resend.dev}; no "Email send failed" in backend.err.log; public order (TEST_ customer, cash) -> email send to integrations 202 Accepted, no failure; order cancelled, stock restored (14->14); original email cagandenizer88@gmail.com restored.
+- B) auto_hours outside range -> is_open=false (admin + public after 11s), POST /orders 400 "Dükkan şu an sipariş almıyor"; inside range true; overnight/wrap ranges and 22:00-03:00 match expected (Istanbul 14:16 -> false); equal times -> open; "25:00","9:00","12:60","abc" -> 422 (open & close); auto_hours=true with is_open=false keeps manual_open unchanged; auto off -> manual value returned. Final state restored auto_hours=false, is_open=true, 09:00-23:00.
+- C) /api/panel 200, /api/shop 200 (contains 'Çalışma saatleri'), login by email & username OK.
+- Notes: Push notification fails with "EMERGENT_PUSH_KEY missing or invalid" (401, non-blocking, pre-existing, unrelated). Test order #1001 remains in DB as status=cancelled (no delete endpoint). Login token key is `access_token`.

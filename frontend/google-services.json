@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "707470292723",
+    "project_id": "marin-50d01",
+    "storage_bucket": "marin-50d01.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:707470292723:android:bac198bbb81a51897ae986",
+        "android_client_info": {
+          "package_name": "com.emergent.qrsiparis.ptbj3p"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDVdgSdDvlETgBnBxC1EccN9wIJTY5y938"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
