@@ -57,3 +57,5 @@ E-posta+şifre admin girişi; bildirim e-postası admin panelden değişir (vars
 - P1: rate limiting on public order + login; category delete confirmation; clear stale storefront toast/inline errors
 - P1: update category existence check on product edit; 404 for missing deletes; stock patch ignoring deleted
 - P2: order printing/receipt, daily report email, customer order status tracking page
+
+- Login: "Beni hatırla" checkbox (credentials prefilled from SecureStore keys remember_me/remember_login/remember_password); new logo on login, app icon, adaptive icon, splash (#08142A bg), favicon, Android notification icon (white emblem, gold #D4A537)

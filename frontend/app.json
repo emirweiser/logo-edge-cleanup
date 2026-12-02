@@ -21,7 +21,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#000000"
+        "backgroundColor": "#08142A"
       },
       "package": "com.emergent.qrsiparis.ptbj3p",
       "googleServicesFile": "./google-services.json",
@@ -43,9 +43,9 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-image.png",
-          "imageWidth": 200,
+          "imageWidth": 240,
           "resizeMode": "contain",
-          "backgroundColor": "#000000"
+          "backgroundColor": "#08142A"
         }
       ],
       "expo-font",
@@ -57,10 +57,11 @@
       [
         "expo-notifications",
         {
-          "color": "#3F6212",
+          "color": "#D4A537",
           "sounds": [
             "./assets/siparis_alarm.wav"
-          ]
+          ],
+          "icon": "./assets/images/notification-icon.png"
         }
       ],
       [
