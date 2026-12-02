@@ -54,7 +54,7 @@ EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", APP_NAME)
 # Push (Emergent managed)
 PUSH_BASE_URL = "https://integrations.emergentagent.com"
 PUSH_KEY = os.environ.get("EMERGENT_PUSH_KEY", "placeholder")
-ORDER_CHANNEL = "siparis"
+ORDER_CHANNEL = "siparis-v2"
 ORDER_SOUND = "siparis_alarm.wav"
 
 # Object storage

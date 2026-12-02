@@ -37,10 +37,19 @@ if (Platform.OS === "android") {
     sound: "default",
   });
   Notifications.setNotificationChannelAsync("siparis", {
+    name: "Yeni Siparişler (eski)",
+    importance: Notifications.AndroidImportance.MAX,
+    sound: "siparis_alarm.wav",
+    vibrationPattern: [0, 400, 200, 400],
+  });
+  // v2: Android freezes a channel's sound at first creation; a fresh channel id guarantees the custom alarm
+  Notifications.setNotificationChannelAsync("siparis-v2", {
     name: "Yeni Siparişler",
     importance: Notifications.AndroidImportance.MAX,
     sound: "siparis_alarm.wav",
     vibrationPattern: [0, 400, 200, 400],
+    enableVibrate: true,
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
   });
 }
 

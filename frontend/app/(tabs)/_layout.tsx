@@ -25,6 +25,21 @@ function playWebAlarm() {
   }
 }
 
+// Web panel: system notification from the browser (tab may be in background).
+function showWebNotification(title: string, body: string) {
+  try {
+    const N = (globalThis as any).Notification;
+    if (!N || N.permission !== "granted") return;
+    const n = new N(title, { body, icon: Asset.fromModule(require("@/assets/images/logo.png")).uri, tag: title });
+    n.onclick = () => {
+      (globalThis as any).focus?.();
+      n.close();
+    };
+  } catch {
+    // optional
+  }
+}
+
 export default function TabsLayout() {
   const { admin, loading } = useAuth();
   const { colors } = useTheme();
@@ -43,6 +58,13 @@ export default function TabsLayout() {
   });
   const seen = useRef<Set<string> | null>(null);
 
+  // Web panel: ask once for browser notification permission (shows alerts even when the tab is in background)
+  useEffect(() => {
+    if (Platform.OS !== "web" || !admin) return;
+    const N = (globalThis as any).Notification;
+    if (N && N.permission === "default") N.requestPermission().catch(() => {});
+  }, [admin]);
+
   // In-app alert: works in Expo Go too (remote push needs a real build). Fires a local
   // notification with sound whenever a new order shows up while the app is open/backgrounded.
   useEffect(() => {
@@ -56,6 +78,7 @@ export default function TabsLayout() {
     if (!fresh.length) return;
     if (Platform.OS === "web") {
       playWebAlarm();
+      fresh.forEach((o) => showWebNotification(`🛎 Yeni Sipariş #${o.order_no}`, `${o.customer_name} • ${tl(o.total)} • ${PAYMENT_LABELS[o.payment_method]}`));
       return;
     }
     fresh.forEach((o) => {
@@ -66,7 +89,7 @@ export default function TabsLayout() {
           sound: "siparis_alarm.wav",
           data: { action_url: `/order/${o.id}` },
         },
-        trigger: Platform.OS === "android" ? { channelId: "siparis" } as any : null,
+        trigger: Platform.OS === "android" ? { channelId: "siparis-v2" } as any : null,
       }).catch(() => {});
     });
   }, [newOrders]);

@@ -113,6 +113,17 @@ backend:
         -working: true
         -agent: "testing"
         -comment: "backend_test.py: login by email and username 200 + token; wrong pw 401; /auth/me 200 (401 without token); categories, admin/products, admin/settings, settings, products, admin/orders(+stats) 200; /api/shop 200 text/html. git check-ignore shows frontend/.env & backend/.env NOT ignored (untracked in git status). frontend/yarn.lock exists, no package-lock.json, yarn install --frozen-lockfile succeeds."
+  - task: "Web panel fixes: icons (assets/vendor), remember-me on web, browser notifications; Android custom sound channel siparis-v2"
+    implemented: true
+    working: "NA"
+    file: "frontend/app/(tabs)/_layout.tsx, frontend/scripts/build-web-panel.sh, backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "User report (production): web panel some icons missing, Beni hatırla not working on web, no notifications on web; Android plays default phone sound instead of custom. Fixes: web export moves assets/node_modules -> assets/vendor (deploy strips node_modules dirs); browser Notification API + alarm on new orders; new Android channel siparis-v2 (ORDER_CHANNEL) since channel sound is frozen."
   - task: "Opening hours auto open/close + notification email change + test email"
     implemented: true
     working: "NA"
@@ -172,3 +183,12 @@ agent_communication:
 - B) auto_hours outside range -> is_open=false (admin + public after 11s), POST /orders 400 "Dükkan şu an sipariş almıyor"; inside range true; overnight/wrap ranges and 22:00-03:00 match expected (Istanbul 14:16 -> false); equal times -> open; "25:00","9:00","12:60","abc" -> 422 (open & close); auto_hours=true with is_open=false keeps manual_open unchanged; auto off -> manual value returned. Final state restored auto_hours=false, is_open=true, 09:00-23:00.
 - C) /api/panel 200, /api/shop 200 (contains 'Çalışma saatleri'), login by email & username OK.
 - Notes: Push notification fails with "EMERGENT_PUSH_KEY missing or invalid" (401, non-blocking, pre-existing, unrelated). Test order #1001 remains in DB as status=cancelled (no delete endpoint). Login token key is `access_token`.
+
+## Testing agent (backend+browser) - web admin panel fixes (icons, remember-me, browser notifications)
+- Script: /app/panel_fix_test.py. ALL PASS in preview.
+- Icons: JS bundles reference 14 /api/panel/assets/ URLs, 0 contain node_modules; Ionicons .ttf at /api/panel/assets/vendor/@react-native-vector-icons/ionicons/fonts/Ionicons.b4eb...ttf -> 200 font/ttf; all 13 PNGs 200. Playwright: document.fonts 'Ionicons' status loaded; 15 Ionicons glyphs in DOM, tab bar icons (bag, cube, qr, settings) visually rendered (screenshot); 0 HTTP>=400 and 0 page errors.
+- Remember me: login with çağandeniz + remember checked (default) -> localStorage remember_me=true, remember_login, remember_password stored. After logout (settings 'logout-button'), login fields prefilled (user + password match); new page in same context prefilled; after full browser restart with same persistent profile prefilled. Logout removes only auth_token. Works.
+- Notifications: permission granted, order #1004 (TEST_ customer, cash, YENİ SERİ 70 x1) created via POST /api/orders -> window.Notification called ~9s later with title '🛎 Yeni Sipariş #1004' (body customer • total • Kapıda Nakit). Order cancelled via PATCH /admin/orders/{id}/status; stock restored 4->4. Existing real orders untouched.
+- Backend: ORDER_CHANNEL == 'siparis-v2' (server.py:57); notify_new_order OK, only logged warning is non-blocking push 401 'EMERGENT_PUSH_KEY missing or invalid'.
+- Minor: checkbox element has no aria-checked attribute exposed in DOM (state still works).
+- Test order #1004 remains in DB as status=cancelled (no delete endpoint).
