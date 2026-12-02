@@ -102,7 +102,7 @@ export default function Login() {
 
 const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.surface },
-  content: { paddingHorizontal: 24, flexGrow: 1 },
+  content: { paddingHorizontal: 24, flexGrow: 1, width: "100%", maxWidth: 480, alignSelf: "center" },
   header: { alignItems: "center" },
   logo: { width: 180, height: 180 },
   sub: { fontSize: 16, color: c.muted, marginTop: 16, textAlign: "center" },

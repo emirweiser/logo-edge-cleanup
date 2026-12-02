@@ -14,6 +14,7 @@ import { Button, Field, haptic } from "@/src/components/ui";
 import { usesNativeTabs } from "@/src/navigation";
 import { makeStyles, useTheme } from "@/src/theme";
 import { playWebAlarm, requestWebNotificationPermission, showWebNotification } from "@/src/webNotify";
+import { ensureWebPush } from "@/src/webPush";
 
 export default function Settings() {
   const insets = useSafeAreaInsets();
@@ -68,7 +69,15 @@ export default function Settings() {
       }
       playWebAlarm();
       showWebNotification("🛎 Test Siparişi #0000", "Bildirimler çalışıyor! Yeni siparişler böyle gelecek.");
-      toast("Test bildirimi gönderildi (sekme açık kalmalı)");
+      const pushOk = await ensureWebPush();
+      if (pushOk) {
+        try {
+          await api("/admin/webpush/test", { method: "POST" });
+        } catch {}
+        toast("Test gönderildi. Kapalıyken bildirim de açık ✔");
+      } else {
+        toast("Test bildirimi gönderildi (kapalıyken bildirim bu tarayıcıda desteklenmiyor)");
+      }
       return;
     }
     let perm = await Notifications.getPermissionsAsync();

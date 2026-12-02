@@ -61,7 +61,8 @@
           "sounds": [
             "./assets/siparis_alarm.wav"
           ],
-          "icon": "./assets/images/notification-icon.png"
+          "icon": "./assets/images/notification-icon.png",
+          "defaultChannel": "siparis-v2"
         }
       ],
       [

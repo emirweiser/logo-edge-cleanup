@@ -30,16 +30,19 @@ export async function loadToken() {
 }
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: any } = {}): Promise<T> {
+  const sentToken = memToken;
   const res = await fetch(`${API}${path}`, {
     method: opts.method ?? "GET",
     headers: {
       "Content-Type": "application/json",
-      ...(memToken ? { Authorization: `Bearer ${memToken}` } : {}),
+      ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
     },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && path !== "/auth/login") onUnauthorized?.();
+  // Only sign out when the token we actually sent was rejected. A request fired before the saved
+  // token finished loading (e.g. page refresh on web) must not wipe the remembered session.
+  if (res.status === 401 && path !== "/auth/login" && sentToken && sentToken === memToken) onUnauthorized?.();
   if (!res.ok) {
     const d = (data as any)?.detail;
     throw new Error(typeof d === "string" ? d : "Bir hata oluştu");

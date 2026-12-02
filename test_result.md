@@ -113,6 +113,17 @@ backend:
         -working: true
         -agent: "testing"
         -comment: "backend_test.py: login by email and username 200 + token; wrong pw 401; /auth/me 200 (401 without token); categories, admin/products, admin/settings, settings, products, admin/orders(+stats) 200; /api/shop 200 text/html. git check-ignore shows frontend/.env & backend/.env NOT ignored (untracked in git status). frontend/yarn.lock exists, no package-lock.json, yarn install --frozen-lockfile succeeds."
+  - task: "Web Push (PWA, browser closed) + full-width desktop + session persists on refresh + Android defaultChannel"
+    implemented: true
+    working: "NA"
+    file: "backend/server.py, frontend/public/sw.js, frontend/src/webPush.ts, frontend/src/api.ts"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "VAPID web push: GET /api/webpush/public-key, POST /api/admin/webpush/subscribe|unsubscribe|test, sent in notify_new_order. sw.js + manifest at /api/panel/. Removed 820px web maxWidth. api.ts no longer signs out on 401 when no token was sent (refresh wiped session). app.json expo-notifications defaultChannel siparis-v2."
   - task: "Web panel fixes: icons (assets/vendor), remember-me on web, browser notifications; Android custom sound channel siparis-v2"
     implemented: true
     working: "NA"
@@ -198,3 +209,18 @@ agent_communication:
 - Granted: click [data-testid=test-notification-button] -> Notification ctor called with title '🛎 Test Siparişi #0000' (body 'Bildirimler çalışıyor!...'), Audio.prototype.play called with siparis_alarm.a559...wav, toast 'Test bildirimi gönderildi (sekme açık kalmalı)'; old 'telefonda çalışır' text NOT shown; no page errors.
 - Denied (Notification.permission forced 'denied' via init script): toast 'Tarayıcı bildirimleri engelli: adres çubuğundaki kilit simgesinden Bildirimler → İzin ver'; no Notification call, no crash.
 - Regression: 0 HTTP>=400 responses (icons OK); order #1005 (TEST_ Mehmet Demir) created -> 'Yeni Sipariş #1005' browser Notification fired after ~7s; order cancelled via PATCH (200), stock 4->4. Order #1005 remains as cancelled (no delete endpoint). No code modified.
+
+## Testing agent (backend + web panel verification, preview)
+- Layout 1920x1080: orders list/tab bar span full 1920px; login form 432px centered -> PASS
+- Session persists on page.goto(/api/panel/products) and reload on /api/panel/settings; auth_token kept -> PASS
+- manifest.webmanifest 200 application/manifest+json; sw.js 200 text/javascript; index.html has rel="manifest"; /api/webpush/public-key returns 87-char key; subscribe 200, test 200 {sent:0} (fake sub NOT removed: pywebpush 'Invalid EC key' -> code 0), unsubscribe removes; no-auth -> 401 -> PASS
+- SW registered w/ scope /api/panel/ and 'granted'. BUG (medium): ensureWebPush awaits navigator.serviceWorker.ready; if user first enters via '/api/panel' (NO trailing slash, e.g. login page) the document's URL is outside scope '/api/panel/', so `ready` never resolves on first visit -> no subscribe / no /webpush/public-key call until a later full load of /api/panel/<something>. With entry '/api/panel/' it works. Fix: use the `reg` returned by register() and wait for reg.active (statechange) instead of serviceWorker.ready; or register with scope '/api/panel' semantics / redirect /api/panel -> /api/panel/.
+- Order POST /api/orders + PATCH cancel OK; no web-push exception in logs. Test order #1006 (TEST_ Murat Kaya) left cancelled (cannot delete). webpush_subs cleaned (0 docs).
+
+## Testing agent (backend+browser) - web push first-visit fix re-test (preview)
+- Script: /app/webpush_first_visit_test.py. 
+- curl: /api/panel -> 307 Location /api/panel/ ; /api/panel/ -> 200 text/html ; /api/panel/orders -> 200. PASS
+- Fresh Chrome profile, notifications granted: goto /api/panel (no slash) -> lands on /api/panel/login, logo img loaded, 'Beni hatırla' + checkbox present. Login -> /orders. WITHOUT reload: GET /webpush/public-key 200 at +0.2s, then POST /api/admin/webpush/subscribe 200 at +28s, doc appeared in test_database.webpush_subs (keys: endpoint, admin_id, keys, updated_at; real FCM endpoint https://jmt17.google.com/fcm/send/...). FIX WORKS (first-visit no longer stalls) but timing exceeded ~15s: delay is Chrome's pushManager.subscribe() to FCM taking 25-31s in this container (measured standalone, independent of the app, 2 runs: 30.9s / 26.0s; SW ready only 80-200ms). Environmental, not an app bug.
+- Settings -> test-notification-button: POST /api/admin/webpush/test 200 {"sent":1}; toast 'Test gönderildi. Kapalıyken bildirim de açık ✔'. PASS
+- Regression: reload on /api/panel/settings keeps session; goto /api/panel/products stays logged in; Ionicons font loaded; 0 HTTP>=400 responses, 0 page errors. PASS
+- Cleanup: test-created webpush_subs docs deleted by endpoint (0 remaining; 0 pre-existing). No code modified.

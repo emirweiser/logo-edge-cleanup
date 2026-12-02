@@ -4,13 +4,14 @@ import * as Notifications from "expo-notifications";
 import { Redirect, Tabs } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { useEffect, useRef } from "react";
-import { Platform } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 
 import { api, Order, PAYMENT_LABELS, tl } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { usesNativeTabs } from "@/src/navigation";
 import { useTheme } from "@/src/theme";
 import { playWebAlarm, requestWebNotificationPermission, showWebNotification } from "@/src/webNotify";
+import { ensureWebPush } from "@/src/webPush";
 
 export default function TabsLayout() {
   const { admin, loading } = useAuth();
@@ -33,7 +34,9 @@ export default function TabsLayout() {
   // Web panel: ask once for browser notification permission (shows alerts even when the tab is in background)
   useEffect(() => {
     if (Platform.OS !== "web" || !admin) return;
-    requestWebNotificationPermission();
+    requestWebNotificationPermission().then((p) => {
+      if (p === "granted") ensureWebPush();
+    });
   }, [admin]);
 
   // In-app alert: works in Expo Go too (remote push needs a real build). Fires a local
@@ -66,6 +69,13 @@ export default function TabsLayout() {
   }, [newOrders]);
 
   if (!loading && !admin) return <Redirect href="/login" />;
+  if (loading) {
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface }}>
+        <ActivityIndicator color={colors.brandPrimary} />
+      </View>
+    );
+  }
 
   const badge = stats?.new ? String(stats.new) : undefined;
 

@@ -10,7 +10,7 @@ from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 from zoneinfo import ZoneInfo
 
 import bcrypt
@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 from emergentintegrations.llm.chat import ImageContent, LlmChat, UserMessage
 from PIL import Image, ImageOps
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
@@ -1219,6 +1219,90 @@ async def notify_new_order(o: dict) -> None:
         )
     except Exception as e:
         logger.warning(f"Push failed (non-blocking): {e}")
+    try:
+        await send_web_push(
+            {
+                "title": f"🛎 Yeni Sipariş #{o['order_no']}",
+                "body": f"{o['customer_name']} • {fmt_tl(o['total'])} • {PAYMENT_LABELS[o['payment_method']]}",
+                "url": f"/api/panel/order/{o['id']}",
+                "tag": f"order-{o['id']}",
+            }
+        )
+    except Exception as e:
+        logger.warning(f"Web push failed (non-blocking): {e}")
+
+
+# ---------------- Web Push (web panel / home-screen app, works while browser is closed) ----------------
+VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
+VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
+VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:admin@example.com")
+
+
+class WebPushSubIn(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=1000)
+    keys: Dict[str, str]
+
+
+def _webpush_one(sub: dict, payload: str) -> int:
+    from pywebpush import WebPushException, webpush
+
+    try:
+        webpush(
+            subscription_info={"endpoint": sub["endpoint"], "keys": sub["keys"]},
+            data=payload,
+            vapid_private_key=VAPID_PRIVATE_KEY,
+            vapid_claims={"sub": VAPID_SUBJECT},
+            ttl=3600,
+            headers={"Urgency": "high"},
+        )
+        return 201
+    except WebPushException as e:
+        return e.response.status_code if e.response is not None else 0
+    except Exception as e:  # network etc.
+        logger.warning(f"web push error: {e}")
+        return 0
+
+
+async def send_web_push(message: dict) -> int:
+    if not (VAPID_PRIVATE_KEY and VAPID_PUBLIC_KEY):
+        return 0
+    subs = await db.webpush_subs.find({}, {"_id": 0}).to_list(200)
+    payload = json.dumps(message, ensure_ascii=False)
+    sent = 0
+    for sub in subs:
+        code = await asyncio.to_thread(_webpush_one, sub, payload)
+        if code in (404, 410):
+            await db.webpush_subs.delete_one({"endpoint": sub["endpoint"]})
+        elif 200 <= code < 300:
+            sent += 1
+    return sent
+
+
+@api.get("/webpush/public-key")
+async def webpush_public_key():
+    return {"key": VAPID_PUBLIC_KEY}
+
+
+@api.post("/admin/webpush/subscribe")
+async def webpush_subscribe(body: WebPushSubIn, admin=Depends(current_admin)):
+    await db.webpush_subs.update_one(
+        {"endpoint": body.endpoint},
+        {"$set": {"endpoint": body.endpoint, "keys": body.keys, "admin_id": admin["id"], "updated_at": now_iso()}},
+        upsert=True,
+    )
+    return {"ok": True}
+
+
+@api.post("/admin/webpush/unsubscribe")
+async def webpush_unsubscribe(body: WebPushSubIn, admin=Depends(current_admin)):
+    await db.webpush_subs.delete_one({"endpoint": body.endpoint})
+    return {"ok": True}
+
+
+@api.post("/admin/webpush/test")
+async def webpush_test(admin=Depends(current_admin)):
+    sent = await send_web_push({"title": "🛎 Test Siparişi #0000", "body": "Bildirimler çalışıyor! Uygulama kapalıyken de böyle gelecek.", "url": "/api/panel/orders", "tag": "test"})
+    return {"sent": sent}
 
 
 # ---------------- Orders ----------------
@@ -1723,6 +1807,11 @@ PANEL_DIR = (ROOT_DIR / "admin_web").resolve()
 
 
 @api.get("/panel")
+async def admin_panel_root():
+    # trailing slash keeps every page inside the service-worker scope (/api/panel/)
+    return RedirectResponse("/api/panel/", status_code=307)
+
+
 @api.get("/panel/{path:path}")
 async def admin_panel(path: str = ""):
     index = PANEL_DIR / "index.html"
@@ -1731,8 +1820,14 @@ async def admin_panel(path: str = ""):
     if path:
         target = (PANEL_DIR / path).resolve()
         if str(target).startswith(str(PANEL_DIR)) and target.is_file():
-            cache = "public, max-age=31536000, immutable" if "/_expo/" in f"/{path}" else "public, max-age=3600"
-            return FileResponse(target, headers={"Cache-Control": cache})
+            if path in ("sw.js", "manifest.webmanifest"):
+                cache = "no-cache"
+            elif "/_expo/" in f"/{path}":
+                cache = "public, max-age=31536000, immutable"
+            else:
+                cache = "public, max-age=3600"
+            media = "application/manifest+json" if path.endswith(".webmanifest") else None
+            return FileResponse(target, media_type=media, headers={"Cache-Control": cache})
     return FileResponse(index, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
