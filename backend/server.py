@@ -427,7 +427,7 @@ async def list_products():
     cached = public_cache.get("products")
     if cached is not None:
         return cached
-    items = await db.products.find({"deleted": {"$ne": True}}, {"_id": 0}).sort("name", 1).to_list(2000)
+    items = await db.products.find({"deleted": {"$ne": True}}, {"_id": 0}).sort("name", 1).to_list(25000)
     out = [public_product(p) for p in items]
     public_cache.set("products", out, 5)
     return out
@@ -435,7 +435,7 @@ async def list_products():
 
 @api.get("/admin/products")
 async def admin_products(admin=Depends(current_admin)):
-    items = await db.products.find({"deleted": {"$ne": True}}, {"_id": 0}).sort("name", 1).to_list(2000)
+    items = await db.products.find({"deleted": {"$ne": True}}, {"_id": 0}).sort("name", 1).to_list(25000)
     return [product_out(p) for p in items]
 
 
@@ -649,6 +649,8 @@ async def ai_product_photo(file: UploadFile = File(...), admin=Depends(current_a
 
 
 # ---------------- Excel / CSV import ----------------
+MAX_IMPORT_ROWS = 20000
+RESULTS_KEEP = 200  # only the most recent row results are kept on the job (counters hold the totals)
 IMPORT_COLS = {
     "name": ["ürün adı", "urun adi", "ürün adi", "ürün ismi", "urun ismi", "ürün", "urun", "ad", "adı", "isim", "name", "product"],
     "stock": ["stok", "stok adedi", "stok adet", "adet", "miktar", "stock", "qty"],
@@ -724,7 +726,7 @@ def parse_sheet(data: bytes, filename: str) -> list[dict]:
             "price": round(price, 2) if price and price > 0 else None,
             "category": str(cat).strip()[:40] if cat is not None and str(cat).strip() and str(cat) != "nan" else None,
         })
-    return rows[:300]
+    return rows[:MAX_IMPORT_ROWS]
 
 
 async def ai_info_from_name(name: str, categories: list[dict]) -> dict:
@@ -906,8 +908,9 @@ def _compress(data: bytes) -> bytes:
     return buf.getvalue()
 
 
-async def import_row(job_id: str, row: dict, gen_images: bool, categories: list[dict]) -> None:
+async def import_row(job_id: str, row: dict, gen_images: bool, categories: list[dict], index: dict) -> None:
     result = {"name": row["name"], "action": "", "error": None}
+    kind = "error"
     try:
         cat_id = None
         if row["category"]:
@@ -917,11 +920,10 @@ async def import_row(job_id: str, row: dict, gen_images: bool, categories: list[
                 await db.categories.insert_one(dict(c))
                 categories.append(c)
             cat_id = c["id"]
-        existing = None
-        if row.get("barcode"):
-            existing = await db.products.find_one({"barcode": row["barcode"], "deleted": {"$ne": True}}, {"_id": 0})
+        # in-memory lookup (preloaded once per job) instead of one regex query per row
+        existing = index["by_barcode"].get(row["barcode"]) if row.get("barcode") else None
         if not existing:
-            existing = await db.products.find_one({"name": {"$regex": f"^{re.escape(row['name'])}$", "$options": "i"}, "deleted": {"$ne": True}}, {"_id": 0})
+            existing = index["by_name"].get(_tr_lower(row["name"]))
         if existing:
             upd = {"stock_qty": row["stock"], "in_stock": row["stock"] > 0}
             if row.get("barcode"):
@@ -940,8 +942,11 @@ async def import_row(job_id: str, row: dict, gen_images: bool, categories: list[
                     upd["image_path"], upd["image_source"] = path, "web"
             await db.products.update_one({"id": existing["id"]}, {"$set": upd})
             result["action"] = "güncellendi"
+            kind = "updated"
         else:
-            tasks = [ai_info_from_name(row["name"], categories)]
+            # AI only fills what the file lacks (price/category/description) — keeps large imports fast & cheap
+            need_ai = not row["price"] or not cat_id
+            tasks = [ai_info_from_name(row["name"], categories) if need_ai else asyncio.sleep(0, result={})]
             if gen_images:
                 tasks.append(find_real_photo(row["name"], row.get("barcode")))
             res = await asyncio.gather(*tasks, return_exceptions=True)
@@ -953,8 +958,10 @@ async def import_row(job_id: str, row: dict, gen_images: bool, categories: list[
                 cat_id = c["id"] if c else None
             price = row["price"] or _num(info.get("price")) or 1.0
             image_path = web_path
+            new_id = str(uuid.uuid4())
+            index["by_name"][_tr_lower(row["name"])] = {"id": new_id, "barcode": row.get("barcode"), "image_path": image_path, "image_source": "web" if image_path else None}
             await db.products.insert_one({
-                "id": str(uuid.uuid4()), "name": row["name"], "description": str(info.get("description") or "")[:300],
+                "id": new_id, "name": row["name"], "description": str(info.get("description") or "")[:300],
                 "price": round(float(price), 2), "category_id": cat_id, "image_path": image_path, "image_source": "web" if image_path else None,
                 "in_stock": row["stock"] > 0, "stock_qty": row["stock"], "deleted": False, "created_at": now_iso(),
                 "price_estimated": not row["price"],
@@ -963,11 +970,15 @@ async def import_row(job_id: str, row: dict, gen_images: bool, categories: list[
                 "vat_rate": row["vat"] if row.get("vat") is not None else (20 if re.search(r"alkol|sigara|tütün|puro|içki", _tr_lower(next((c["name"] for c in categories if c["id"] == cat_id), ""))) else 1),
             })
             result["action"] = "eklendi" + (" (fiyat tahmini)" if not row["price"] else "") + ("" if image_path or not gen_images else " (fotoğraf bulunamadı)")
+            kind = "added"
     except Exception as e:
         logger.warning(f"Import row failed {row['name']}: {e}")
         result["action"] = "hata"
         result["error"] = "İşlenemedi"
-    await db.import_jobs.update_one({"id": job_id}, {"$inc": {"processed": 1}, "$push": {"results": result}})
+    await db.import_jobs.update_one(
+        {"id": job_id},
+        {"$inc": {"processed": 1, f"counts.{kind}": 1}, "$push": {"results": {"$each": [result], "$slice": -RESULTS_KEEP}}},
+    )
 
 
 async def run_import(job_id: str, rows: list[dict], gen_images: bool) -> None:
@@ -983,28 +994,35 @@ async def run_import(job_id: str, rows: list[dict], gen_images: bool) -> None:
             await db.categories.insert_one(dict(c))
             categories.append(c)
     await db.import_jobs.update_one({"id": job_id}, {"$set": {"total": len(rows)}})
-    sem = asyncio.Semaphore(3)
+    index: dict = {"by_barcode": {}, "by_name": {}}
+    async for p in db.products.find({"deleted": {"$ne": True}}, {"_id": 0, "id": 1, "name": 1, "barcode": 1, "image_path": 1, "image_source": 1, "price_estimated": 1}):
+        if p.get("barcode"):
+            index["by_barcode"][p["barcode"]] = p
+        index["by_name"].setdefault(_tr_lower(p["name"]), p)
+    sem = asyncio.Semaphore(6)
 
     async def worker(r):
         async with sem:
-            await import_row(job_id, r, gen_images, categories)
+            await import_row(job_id, r, gen_images, categories, index)
 
-    await asyncio.gather(*(worker(r) for r in rows))
+    # bounded batches: never schedule 20k coroutines at once
+    for i in range(0, len(rows), 500):
+        await asyncio.gather(*(worker(r) for r in rows[i:i + 500]))
     await db.import_jobs.update_one({"id": job_id}, {"$set": {"status": "done", "finished_at": now_iso()}})
 
 
 @api.post("/admin/import")
 async def start_import(file: UploadFile = File(...), gen_images: str = Form("1"), admin=Depends(current_admin)):
     data = await file.read()
-    if len(data) > 5 * 1024 * 1024:
-        raise HTTPException(400, "Dosya 5MB'dan büyük olamaz")
+    if len(data) > 25 * 1024 * 1024:
+        raise HTTPException(400, "Dosya 25MB'dan büyük olamaz")
     try:
         rows = await run_in_threadpool(parse_sheet, data, file.filename or "")
     except Exception:
         raise HTTPException(400, "Dosya okunamadı. Excel (.xlsx) veya CSV yükleyin")
     if not rows:
         raise HTTPException(400, "Dosyada ürün bulunamadı. İlk satırda 'Ürün Adı' ve 'Stok' başlıkları olmalı")
-    job = {"id": str(uuid.uuid4()), "status": "running", "total": len(rows), "processed": 0, "results": [], "gen_images": gen_images == "1", "created_at": now_iso()}
+    job = {"id": str(uuid.uuid4()), "status": "running", "total": len(rows), "processed": 0, "results": [], "counts": {"added": 0, "updated": 0, "error": 0}, "gen_images": gen_images == "1", "created_at": now_iso()}
     await db.import_jobs.insert_one(dict(job))
     task = asyncio.create_task(run_import(job["id"], rows, gen_images == "1"))
     _bg_tasks.add(task)
@@ -1022,7 +1040,7 @@ async def fail_stale_imports() -> None:
 
 @api.get("/admin/import/{job_id}")
 async def import_status(job_id: str, admin=Depends(current_admin)):
-    j = await db.import_jobs.find_one({"id": job_id}, {"_id": 0})
+    j = await db.import_jobs.find_one({"id": job_id}, {"_id": 0, "results": {"$slice": -50}})
     if not j:
         raise HTTPException(404, "İçe aktarma bulunamadı")
     return j

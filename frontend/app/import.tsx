@@ -12,7 +12,7 @@ import { Button, haptic } from "@/src/components/ui";
 import { makeStyles, useTheme } from "@/src/theme";
 import { uploadForm } from "@/src/utils/upload";
 
-type Job = { id: string; status: "running" | "done"; total: number; processed: number; results: { name: string; action: string; error: string | null }[] };
+type Job = { id: string; status: "running" | "done"; total: number; processed: number; results: { name: string; action: string; error: string | null }[]; counts?: { added?: number; updated?: number; error?: number } };
 
 export default function ImportScreen() {
   const insets = useSafeAreaInsets();
@@ -106,7 +106,7 @@ export default function ImportScreen() {
               </View>
             ))}
           </View>
-          <Text style={styles.small}>Ürün Adı ve Stok zorunlu. Fiyat boşsa yapay zeka tahmin eder, kategori boşsa otomatik seçilir. KDV: 0, 1, 10 veya 20 (boşsa alkol/tütün %20, diğerleri %1). Aynı barkod veya isimde ürün varsa stoğu güncellenir.</Text>
+          <Text style={styles.small}>Ürün Adı ve Stok zorunlu. Fiyat boşsa yapay zeka tahmin eder, kategori boşsa otomatik seçilir. KDV: 0, 1, 10 veya 20 (boşsa alkol/tütün %20, diğerleri %1). Aynı barkod veya isimde ürün varsa stoğu güncellenir. Tek dosyada en fazla 20.000 ürün yüklenebilir; büyük dosyalar arka planda işlenir.</Text>
         </View>
 
         <View style={[styles.card, styles.row]}>
@@ -127,8 +127,14 @@ export default function ImportScreen() {
               {job.status === "running" && <ActivityIndicator color={colors.brandPrimary} />}
             </View>
             <View style={styles.bar}><View style={[styles.barFill, { width: `${pct}%` }]} /></View>
-            <Text style={styles.small} testID="import-progress-text">{job.processed} / {job.total} ürün</Text>
-            {job.results.map((r, i) => (
+            <Text style={styles.small} testID="import-progress-text">{job.processed.toLocaleString("tr-TR")} / {job.total.toLocaleString("tr-TR")} ürün</Text>
+            {!!job.counts && (
+              <Text style={styles.small} testID="import-counts-text">
+                {`${job.counts.added ?? 0} eklendi • ${job.counts.updated ?? 0} güncellendi • ${job.counts.error ?? 0} hata`}
+              </Text>
+            )}
+            {job.results.length > 0 && job.total > job.results.length && <Text style={styles.small}>Son işlenen ürünler:</Text>}
+            {[...job.results].reverse().map((r, i) => (
               <View key={`${r.name}-${i}`} style={styles.resRow}>
                 <Ionicons name={r.action === "hata" ? "close-circle" : "checkmark-circle"} size={18} color={r.action === "hata" ? colors.error : colors.success} />
                 <Text style={styles.resName} numberOfLines={1}>{r.name}</Text>

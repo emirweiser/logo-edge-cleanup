@@ -113,6 +113,17 @@ backend:
         -working: true
         -agent: "testing"
         -comment: "backend_test.py: login by email and username 200 + token; wrong pw 401; /auth/me 200 (401 without token); categories, admin/products, admin/settings, settings, products, admin/orders(+stats) 200; /api/shop 200 text/html. git check-ignore shows frontend/.env & backend/.env NOT ignored (untracked in git status). frontend/yarn.lock exists, no package-lock.json, yarn install --frozen-lockfile succeeds."
+  - task: "Excel import limit 300 -> 20000 rows"
+    implemented: true
+    working: "NA"
+    file: "backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+        -working: "NA"
+        -agent: "main"
+        -comment: "MAX_IMPORT_ROWS=20000, file limit 25MB, in-memory product index per job (no per-row regex), semaphore 6, batches of 500, AI only when price or category missing, job.results capped to last 200 ($slice) and GET returns last 50 + counts {added,updated,error}. Test files: /tmp/test_1500.xlsx (1500 rows with price+category+barcode), /tmp/test_20500.xlsx (20500 rows, should be truncated to 20000)."
   - task: "Web admin panel served at /api/panel (static Expo web export in backend/admin_web)"
     implemented: true
     working: "NA"
@@ -133,3 +144,14 @@ agent_communication:
 # --- Testing agent: web admin panel (/api/panel) ---
 # Result: ALL PASS. /api/panel 200 html with 3 script tags under /api/panel/_expo/static/js/web/, all JS/CSS/favicon 200; SPA routes /login,/orders -> 200 index.html (differs only by Cloudflare-injected script); siparis_alarm.a559...wav 200 (audio/x-wav, 95KB); traversal (%2F, ../, %2e%2e variants) returns index.html, no file leak; regression login/shop/qr.png OK. Playwright: login page has "Beni hatırla"; admin login -> /api/panel/orders loads; QR tab shows link == <base>/api/shop, QR img src /api/qr.png?data=<base>/api/shop; no console/page errors or HTTP>=400. No code/data modified. Test scripts: /app/panel_test.py, /app/panel_ui.py
 # agent_communication (testing): Web admin panel verified working (API + browser). Minor: traversal guard uses str.startswith on PANEL_DIR (would allow sibling dir 'admin_web_x'); not exploitable now.
+
+## Testing agent (backend) - Excel import limit 20000
+- backend task "Excel import limit 20000" (server.py /admin/import): working: true, needs_retesting: false
+- 1500-row import: total=1500, processed=1500, added=1500, error=0, results len=50; 'Test Ürün 1499' exists. Re-upload: updated=1500, no duplicates. 20500-row file: total truncated to 20000, completed with added=20000, error=0 in ~15s (~1300 rows/s). /api/panel 200, /api/shop 200, login OK.
+- Minor: GET /admin/products and public products list are capped at .to_list(2000) so catalogs >2000 products are not fully listed (admin/products returned 1692 with 1692 existing, so not hit here, but would be at >2000).
+- Cleanup done directly in mongo test_database: deleted 21500 test products (hard), categories 'Test Kategori' and 'Big', 3 import_jobs. Non-deleted product count back to 192 (pre-test), categories 10.
+
+## Testing agent (backend) - product list cap 25000 check
+- Import /tmp/test_20500.xlsx (gen_images=0): total=20000 (truncated), added=20000, error=0, done in 13s.
+- GET /api/admin/products: 200, 20192 items (20000 Big + 192), 1.03s, ~7.2MB. GET /api/products (after 6s wait): 20192 items, 1.14s cold, 0.78s cached (payload transfer dominated).
+- Cleanup (mongo test_database, hard delete): 20000 'Big %' products, category 'Big', 1 import job. Non-deleted products back to 192, categories 10. Script: /app/big_import_test.py
